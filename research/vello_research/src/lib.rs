@@ -712,8 +712,7 @@ impl Renderer {
                 overflowed.push(index);
                 continue;
             };
-            // `failed` misses an exhausted `segments` buffer (coarse bumps it
-            // without a bounds check), so also compare every counter against
+            // Check both the shader failure flags and every counter against
             // the capacity the render ran with.
             if bump.failed() || !sizes.covers(&bump, bin_data_start, n_tiles) {
                 sizes.satisfy(&bump, bin_data_start, n_tiles);

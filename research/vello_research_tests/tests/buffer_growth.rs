@@ -294,3 +294,101 @@ fn growth_mid_run_completes_then_settles() {
         "mid-run growth produced a truncated frame"
     );
 }
+
+/// Overflowing `tiles` by a large workgroup allocation must not zero past the
+/// end of `tiles` into neighbouring GPU buffers (such as `bump_buf`), which
+/// previously cleared `bump.failed` and caused `verify_bump_readbacks` to
+/// accept a blank frame.
+#[test]
+#[cfg_attr(skip_gpu_tests, ignore)]
+fn tile_alloc_overflow_does_not_corrupt_readback() {
+    let mut scene = Scene::new();
+    for i in 0..32 {
+        let inset = (i as f64) * 2.0;
+        let rect = vello::kurbo::Rect::new(inset, inset, 1600.0 - inset, 1200.0 - inset);
+        scene.fill(
+            vello::peniko::Fill::NonZero,
+            Affine::IDENTITY,
+            if i % 2 == 0 {
+                palette::css::REBECCA_PURPLE
+            } else {
+                palette::css::LIME
+            },
+            None,
+            &rect,
+        );
+    }
+
+    let mut reference_gpu = PersistentGpu::new(1600, 1200, None);
+    reference_gpu.render_and_verify(&scene);
+    let reference = reference_gpu.read_target();
+
+    let undersized_tiles = BumpBufferSizes {
+        tiles: 64,
+        ..BumpBufferSizes::default()
+    };
+    for run in 0..8 {
+        let mut gpu = PersistentGpu::new(1600, 1200, Some(undersized_tiles));
+        let rounds = gpu.render_and_verify(&scene);
+        assert!(
+            rounds > 0,
+            "run {run}: tiny tiles buffer did not trigger a growth round"
+        );
+        assert_eq!(
+            gpu.read_target(),
+            reference,
+            "run {run}: frame after tile_alloc overflow differed from reference"
+        );
+    }
+}
+
+/// Overflowing `segments` alone (while `seg_counts` still fits) must flag
+/// `STAGE_COARSE` so `path_tiling_setup` skips both `path_tiling` and `fine`
+/// instead of letting `path_tiling` write past `segments`, and then recover
+/// cleanly after growth.
+#[test]
+#[cfg_attr(skip_gpu_tests, ignore)]
+fn segments_only_overflow_flags_coarse_and_recovers() {
+    let dense = dense_scene();
+    let undersized_segments = BumpBufferSizes {
+        segments: 64,
+        ..BumpBufferSizes::default()
+    };
+
+    let mut gpu = PersistentGpu::new(800, 400, Some(undersized_segments));
+    let readbacks: Vec<vello::BumpReadback> = gpu
+        .renderer
+        .render_to_texture(&gpu.device, &gpu.queue, &dense, &gpu.view, &gpu.params)
+        .expect("initial render failed")
+        .into_iter()
+        .collect();
+    let overflowed = gpu
+        .renderer
+        .verify_bump_readbacks(&gpu.device, readbacks)
+        .expect("verification failed");
+    assert_eq!(
+        overflowed,
+        vec![0],
+        "undersized segments buffer must be reported as overflowed"
+    );
+    // Because coarse flagged STAGE_COARSE, path_tiling_setup wrote `~0u` to
+    // `ptcl[0]` and fine exited without touching the zero-initialised target.
+    assert!(
+        gpu.read_target().iter().all(|&b| b == 0),
+        "fine must skip rendering when segments overflows"
+    );
+
+    // Re-rendering with the grown capacity must settle immediately and match
+    // the default-sized reference render.
+    let rounds = gpu.render_and_verify(&dense);
+    assert_eq!(rounds, 0, "grown segments buffer should not overflow again");
+    let grown = gpu.read_target();
+
+    let mut reference_gpu = PersistentGpu::new(800, 400, None);
+    reference_gpu.render_and_verify(&dense);
+    assert_eq!(
+        grown,
+        reference_gpu.read_target(),
+        "frame after segments growth differed from reference"
+    );
+}

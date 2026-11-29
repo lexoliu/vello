@@ -92,14 +92,20 @@ fn main(
     if local_id.x == WG_SIZE - 1u {
         let count = sh_tile_count[WG_SIZE - 1u];
         var offset = atomicAdd(&bump.tile, count);
-        if offset + count > config.tiles_size {
+        if offset > config.tiles_size || count > config.tiles_size - offset {
             offset = 0u;
+            // Clear the workgroup total so the zeroing loop below skips writing
+            // past `tiles` when shaders run without bounds checks.
+            sh_tile_count[WG_SIZE - 1u] = 0u;
             atomicOr(&bump.failed, STAGE_TILE_ALLOC);
         }
         paths[drawobj_ix].tiles = offset;
-    }    
+    }
     // Using storage barriers is a workaround for what appears to be a miscompilation
     // when a normal workgroup-shared variable is used to broadcast the value.
+    // The workgroupBarrier orders `sh_tile_count` writes (prefix sum and overflow clear)
+    // before other invocations read them below.
+    workgroupBarrier();
     storageBarrier();
     let tile_offset = paths[drawobj_ix | (WG_SIZE - 1u)].tiles;
     storageBarrier();
