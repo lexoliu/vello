@@ -92,8 +92,11 @@ fn main(
     if local_id.x == WG_SIZE - 1u {
         let count = sh_tile_count[WG_SIZE - 1u];
         var offset = atomicAdd(&bump.tile, count);
-        if offset + count > config.tiles_size {
+        if offset > config.tiles_size || count > config.tiles_size - offset {
             offset = 0u;
+            // Clear the workgroup total so the zeroing loop below skips writing
+            // past `tiles` when shaders run without bounds checks.
+            sh_tile_count[WG_SIZE - 1u] = 0u;
             atomicOr(&bump.failed, STAGE_TILE_ALLOC);
         }
         sh_tile_offset = offset;
