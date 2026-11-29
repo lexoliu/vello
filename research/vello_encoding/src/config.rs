@@ -283,11 +283,6 @@ impl BumpBufferSizes {
 
     /// Whether these sizes cover the demand reported in `bump`, given the
     /// same shader-side reserves as [`satisfy`](Self::satisfy).
-    ///
-    /// Some bump counters overflow silently: `bump.segments` is bumped in
-    /// coarse.wgsl without a bounds check (the flag only fires when the ptcl
-    /// command stream or blend stack overflows), so `failed` alone misses an
-    /// exhausted segments buffer.
     pub fn covers(&self, bump: &BumpAllocators, bin_data_start: u32, n_tiles: u32) -> bool {
         self.bin_data >= bin_data_start + bump.binning
             && self.ptcl >= n_tiles * 64 + bump.ptcl
