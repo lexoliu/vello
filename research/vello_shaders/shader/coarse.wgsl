@@ -92,7 +92,12 @@ fn write_path(tile: Tile, tile_ix: u32, draw_flags: u32) {
     let n_segs = tile.segment_count_or_ix;
     if n_segs != 0u {
         var seg_ix = atomicAdd(&bump.segments, n_segs);
-        tiles[tile_ix].segment_count_or_ix = ~seg_ix;
+        if seg_ix > config.segments_size || n_segs > config.segments_size - seg_ix {
+            seg_ix = 0u;
+            atomicOr(&bump.failed, STAGE_COARSE);
+        } else {
+            tiles[tile_ix].segment_count_or_ix = ~seg_ix;
+        }
         alloc_cmd(4u);
         ptcl[cmd_offset] = CMD_FILL;
         let even_odd = (draw_flags & DRAW_INFO_FLAGS_FILL_RULE_BIT) != 0u;
