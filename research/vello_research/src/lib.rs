@@ -497,8 +497,9 @@ pub struct BumpReadback {
     feedback: Option<(BumpBufferSizes, u32, u32)>,
     /// The submission carrying this readback's GPU-side work, captured at
     /// `queue.submit` time so a caller can wait on exactly this submission —
-    /// a later `queue.submit` cannot extend a watch scoped to it.
-    submission_index: wgpu::SubmissionIndex,
+    /// a later `queue.submit` cannot extend a watch scoped to it. `None` when
+    /// the backend does not report per-submission indices (such as WebGPU).
+    submission_index: Option<wgpu::SubmissionIndex>,
 }
 
 #[cfg(feature = "wgpu")]
@@ -511,10 +512,10 @@ impl BumpReadback {
     }
 
     /// The [`wgpu::SubmissionIndex`] of the `queue.submit` that carried this
-    /// readback's copy. Waiting on it — `PollType::Wait` with
-    /// `submission_index: Some(_)` — covers every submission the render
-    /// issued, since queue submissions complete in order.
-    pub fn submission_index(&self) -> wgpu::SubmissionIndex {
+    /// readback's copy, when reported by the backend. Waiting on it —
+    /// `PollType::Wait` with `submission_index` — covers every submission the
+    /// render issued, since queue submissions complete in order.
+    pub fn submission_index(&self) -> Option<wgpu::SubmissionIndex> {
         self.submission_index.clone()
     }
 }
@@ -746,7 +747,7 @@ impl Renderer {
         &mut self,
         bump_buf: recording::BufferProxy,
         render: &Render,
-        submission_index: wgpu::SubmissionIndex,
+        submission_index: Option<wgpu::SubmissionIndex>,
     ) -> Option<BumpReadback> {
         let buf = self.engine.get_download(bump_buf)?;
         let (sender, receiver) = futures_intrusive::channel::shared::oneshot_channel();

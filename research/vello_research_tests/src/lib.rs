@@ -148,6 +148,7 @@ pub async fn get_scene_image(
         format: TextureFormat::Rgba8Unorm,
         usage: TextureUsages::STORAGE_BINDING | TextureUsages::COPY_SRC,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     // Each render returns a `BumpReadback` ticket; resolve it before reading
